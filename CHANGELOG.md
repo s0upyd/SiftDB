@@ -2,6 +2,18 @@
 
 What changed in each SiftDB release. Generated from the commit messages by git-cliff (see cliff.toml); do not edit it by hand.
 
+## 0.6.0 - 2026-12-03
+
+### Highlights
+
+- Copy a query plan for an AI review, with the query, table definitions and values hidden
+- Paste a list as an IN list, ARRAY or VALUES rows
+
+### Improvements
+
+- Remember the editor's height between runs, and keep every splitter inside the window
+- A command box on the toolbar opens the command palette ([Try it](command:commandPalette))
+
 ## 0.5.0 - 2026-11-26
 
 ### Highlights
