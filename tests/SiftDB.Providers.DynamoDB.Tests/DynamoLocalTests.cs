@@ -110,6 +110,17 @@ public sealed class DynamoLocalTests : IAsyncLifetime
     }
 
     [SkippableFact]
+    public async Task A_list_after_IN_is_written_in_square_brackets()
+    {
+        // What a pasted list becomes here (design section 14, F11; DialectRules.InListInBrackets).
+        Require();
+        await using var conn = await Open();
+        await using var r = await conn.ExecuteReaderAsync($"select pk from \"{_orders}\" where pk in ['c#1', 'c#2']", CancellationToken.None);
+        var (_, rows) = await ReadAll(r);
+        Assert.Equal(3, rows.Count);
+    }
+
+    [SkippableFact]
     public async Task Sets_show_as_json_arrays()
     {
         Require();

@@ -538,6 +538,19 @@
     .gridtoast[data-tone="warn"] { color: var(--tx-changed); box-shadow: var(--vscode-shadow-lg), 0 0 0 1px var(--tx-changed); }
 
     /* The grid's right-click menu, drawn like Monaco's and the Windows 11 one (see the --vscode-menu-* colours above). */
+    /* Paste a list as SQL (F11): the offer beside pasted text, styled like the menus. */
+    .pasteoffer { max-width: 460px; padding: 6px; display: flex; flex-direction: column; gap: 4px; font: 12px "Segoe UI", sans-serif;
+                  background: var(--vscode-menu-background); color: var(--vscode-menu-foreground); border-radius: 8px;
+                  box-shadow: var(--vscode-shadow-lg), 0 0 0 1px var(--vscode-menu-border); }
+    .pasteoffer .pastehead, .pasteoffer .pastefoot { color: var(--dim); padding: 0 4px; }
+    .pasteoffer .pastechoices { display: flex; flex-wrap: wrap; gap: 4px; }
+    .pasteoffer button { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--line);
+                         border-radius: 4px; background: var(--bg); color: inherit; font: inherit; cursor: pointer; }
+    .pasteoffer button:hover { background: var(--vscode-menu-selectionBackground); }
+    .pasteoffer kbd { font: 11px Consolas, monospace; color: var(--dim); }
+    .pasteoffer .pastededupe { display: flex; align-items: center; gap: 4px; padding: 0 4px; }
+    .pasteoffer .pastededupe input { margin: 0; }
+    .pasteoffer .pastenote { padding: 0 4px; }
     .menu { position: fixed; z-index: 60; min-width: 220px; padding: 4px; display: flex; flex-direction: column;
             background: var(--vscode-menu-background); color: var(--vscode-menu-foreground); border-radius: 8px;
             box-shadow: var(--vscode-shadow-lg), 0 0 0 1px var(--vscode-menu-border); }

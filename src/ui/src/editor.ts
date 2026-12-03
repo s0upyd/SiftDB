@@ -97,6 +97,17 @@ export interface EditorCallbacks {
   runSql(target: RunTarget, how?: RunHow): void;
   /** Schema-aware suggestions. Answered by the engine, which owns the dialect and the schema cache. */
   complete: Complete;
+  /** Text was pasted at start..end: the other ways the engine offers to write it as a list (design section 14, F11), or null. */
+  pastedList(text: string, start: number, end: number): Promise<PasteOffer | null>;
+}
+
+/** A pasted list's other forms (design section 14, F11), as the engine works them out. */
+export interface PasteOffer {
+  count: number;
+  columns: number;
+  duplicates: number;
+  choices: { id: string; label: string; text: string; withDuplicates: string | null }[];
+  notes: string[];
 }
 
 const ANALYZE_DELAY_MS = 120;
@@ -227,6 +238,13 @@ export class SqlEditor {
   private model: monaco.editor.ITextModel;
   private decorations: monaco.editor.IEditorDecorationsCollection;
   private timer: number | undefined;
+  /** The pasted-list offer on screen (F11): what was pasted (offsets), its forms, and its widget. */
+  private pasteOffer: { start: number; end: number; offer: PasteOffer; widget: monaco.editor.IContentWidget; dedupe: boolean } | null = null;
+  private pasteKey!: monaco.editor.IContextKey<boolean>;
+  /** Ctrl+Shift+V: the next paste is plain text, with no offer. */
+  private plainPaste = false;
+  /** Set while an offer's choice replaces the pasted text, so that edit doesn't dismiss the offer half way. */
+  private applyingPaste = false;
   private seq = 0;
   private mode: QueryMode = 'assisted';
   private corrections: Correction[] = [];
@@ -298,6 +316,22 @@ export class SqlEditor {
     this.editor.addAction(registryAction('format', { group: '1_modification', order: 0 }, mine, () => cb.format(false)));
     this.editor.addAction(registryAction('formatSheet', { group: '1_modification', order: 1 }, mine, () => cb.format(true)));
 
+    // Paste a list as SQL (design section 14, F11): the paste happens as usual, then a small offer appears beside it.
+    // Ctrl+Shift+V pastes with no offer. While it shows, Alt+1, Alt+2… pick a form and Esc dismisses it; typing or moving
+    // the cursor dismisses it too.
+    this.pasteKey = this.editor.createContextKey<boolean>('siftdbPasteOffer', false);
+    this.editor.onKeyDown((e) => { if (e.ctrlKey && e.shiftKey && e.keyCode === KeyCode.KeyV) this.plainPaste = true; });
+    this.editor.onDidPaste((e) => void this.offerPaste(e.range));
+    this.editor.onDidChangeModelContent(() => { if (!this.applyingPaste) this.hidePasteOffer(); });
+    this.editor.onDidChangeCursorPosition(() => {
+      const o = this.pasteOffer;
+      if (o && !this.applyingPaste && this.model.getOffsetAt(this.editor.getPosition()!) !== o.end) this.hidePasteOffer();
+    });
+    const offering = `${mine} && siftdbPasteOffer`;
+    this.editor.addCommand(KeyCode.Escape, () => this.hidePasteOffer(), offering);
+    [KeyCode.Digit1, KeyCode.Digit2, KeyCode.Digit3].forEach((k, i) =>
+      this.editor.addCommand(KeyMod.Alt | k, () => this.applyPasteChoice(i), offering));
+
     this.editor.onMouseDown((e) => {
       if (e.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN && e.target.position && e.event.leftButton) {
         void this.runStatementOnLine(e.target.position.lineNumber);
@@ -320,6 +354,109 @@ export class SqlEditor {
   }
 
   getMode(): QueryMode { return this.mode; }
+
+  // ---- paste a list as SQL (design section 14, F11) ------------------------------------------------------------------
+
+  private async offerPaste(range: monaco.IRange) {
+    this.hidePasteOffer();
+    if (this.plainPaste) { this.plainPaste = false; return; }
+    const start = this.model.getOffsetAt({ lineNumber: range.startLineNumber, column: range.startColumn });
+    const end = this.model.getOffsetAt({ lineNumber: range.endLineNumber, column: range.endColumn });
+    if (end - start < 3) return;
+    const version = this.model.getVersionId();
+    const offer = await this.cb.pastedList(this.model.getValue(), start, end);
+    // Typed on since, or another paste came: this offer is about text that is no longer what it was.
+    if (!offer || offer.choices.length === 0 || this.model.getVersionId() !== version) return;
+    this.showPasteOffer(start, end, offer);
+  }
+
+  private showPasteOffer(start: number, end: number, offer: PasteOffer) {
+    const dom = document.createElement('div');
+    dom.className = 'pasteoffer';
+    dom.setAttribute('role', 'dialog');
+    dom.setAttribute('aria-label', 'Paste as');
+    // Clicks must not take focus from the editor, or the offer's cursor check would see it move.
+    dom.addEventListener('mousedown', (e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); });
+
+    const head = document.createElement('div');
+    head.className = 'pastehead';
+    head.textContent = offer.columns > 1 ? `Paste ${offer.count} rows of ${offer.columns} as` : `Paste ${offer.count} values as`;
+    const buttons = document.createElement('div');
+    buttons.className = 'pastechoices';
+    offer.choices.slice(0, 3).forEach((c, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      const kbd = document.createElement('kbd');
+      kbd.textContent = `Alt+${i + 1}`;
+      b.append(c.label, ' ', kbd);
+      b.title = c.text.length > 300 ? c.text.slice(0, 300) + '…' : c.text;
+      b.onclick = () => this.applyPasteChoice(i);
+      buttons.append(b);
+    });
+    dom.append(head, buttons);
+
+    const state = { start, end, offer, widget: null as unknown as monaco.editor.IContentWidget, dedupe: true };
+    if (offer.duplicates > 0) {
+      const label = document.createElement('label');
+      label.className = 'pastededupe';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = true;
+      box.onchange = () => { state.dedupe = box.checked; this.editor.focus(); };
+      label.append(box, ` Remove ${offer.duplicates} duplicate${offer.duplicates === 1 ? '' : 's'}`);
+      dom.append(label);
+    }
+    for (const n of offer.notes) {
+      const p = document.createElement('div');
+      p.className = 'pastenote';
+      p.textContent = n;
+      dom.append(p);
+    }
+    const foot = document.createElement('div');
+    foot.className = 'pastefoot';
+    foot.textContent = 'Esc keeps it as pasted';
+    dom.append(foot);
+
+    const pos = this.model.getPositionAt(end);
+    state.widget = {
+      getId: () => 'siftdb.pasteOffer',
+      getDomNode: () => dom,
+      getPosition: () => ({
+        position: pos,
+        preference: [monaco.editor.ContentWidgetPositionPreference.BELOW, monaco.editor.ContentWidgetPositionPreference.ABOVE],
+      }),
+    };
+    this.pasteOffer = state;
+    this.editor.addContentWidget(state.widget);
+    this.pasteKey.set(true);
+  }
+
+  private hidePasteOffer() {
+    if (!this.pasteOffer) return;
+    this.editor.removeContentWidget(this.pasteOffer.widget);
+    this.pasteOffer = null;
+    this.pasteKey.set(false);
+  }
+
+  /** Replaces the pasted text with choice `i`. One Undo goes back to the text as pasted. */
+  private applyPasteChoice(i: number) {
+    const o = this.pasteOffer;
+    const c = o?.offer.choices[i];
+    if (!o || !c) return;
+    const text = o.dedupe ? c.text : c.withDuplicates ?? c.text;
+    const range = monaco.Range.fromPositions(this.model.getPositionAt(o.start), this.model.getPositionAt(o.end));
+    this.applyingPaste = true;
+    try {
+      this.editor.pushUndoStop();
+      this.editor.executeEdits('siftdb.pasteList', [{ range, text, forceMoveMarkers: true }]);
+      this.editor.pushUndoStop();
+      this.editor.setPosition(this.model.getPositionAt(o.start + text.length));
+    } finally {
+      this.applyingPaste = false;
+    }
+    this.hidePasteOffer();
+    this.editor.focus();
+  }
 
   setMode(mode: QueryMode) {
     this.mode = mode;

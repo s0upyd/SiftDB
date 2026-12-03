@@ -1,5 +1,5 @@
 import type { Bridge, DatabaseSchema } from './bridge';
-import { CompletionResponse, QueryMode, RunHow, RunTarget, SheetAnalysis, SqlEditor } from './editor';
+import { CompletionResponse, PasteOffer, QueryMode, RunHow, RunTarget, SheetAnalysis, SqlEditor } from './editor';
 import { ResultTab, ResultView, ResultsContext, plural } from './results';
 import { PlanContext, PlanView } from './plan';
 import { commands, shortcutOf } from './commands';
@@ -207,6 +207,7 @@ export class Sheet {
       explain: (analyze) => void this.explainFromEditor(analyze),
       runSql: (t, how) => this.handleTarget(t, how),
       complete: this.complete,
+      pastedList: this.pastedList,
     }, initialText);
     this.editor.setCursor(cursorLine);
     // The query mini-map (design section 14, F5), in a panel right of the editor, following each analysis.
@@ -525,6 +526,13 @@ export class Sheet {
     if (!this.connected) return null;
     const r = await this.ctx.bridge.request({ type: 'complete', connectionId: this.connectionId, text, offset });
     return r.type === 'completions' ? (r as unknown as CompletionResponse) : null;
+  };
+
+  /** Paste a list as SQL (design section 14, F11): the engine says whether the pasted text is a list, and its other forms. */
+  private pastedList = async (text: string, start: number, end: number): Promise<PasteOffer | null> => {
+    if (!this.connected) return null; // the dialect decides what looks like SQL and how a list is written
+    const r = await this.ctx.bridge.request({ type: 'pasteList', connectionId: this.connectionId, text, start, end });
+    return r.type === 'pasteList' ? (r.offer as PasteOffer | null) : null;
   };
 
   async runFromEditor() {

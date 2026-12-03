@@ -17,9 +17,9 @@ public static class ProviderContract
     /// HasTransactions (a database without schemas, LIMIT or transactions: DynamoDB); v16 added
     /// IProviderConnection.FullScansAsync (the scan warning); v17 added DialectRules.KnownColumnsOnly,
     /// IProviderConnection.StatementInView and SchemaChanged (columns learnt from rows), and IResultNote (read capacity,
-    /// queued writes).
+    /// queued writes); v18 added DialectRules.InListInBrackets and ArraysAndValueRows (pasting a list as SQL).
     /// </summary>
-    public const int CurrentVersion = 17;
+    public const int CurrentVersion = 18;
 
     /// <summary>
     /// The oldest contract a provider can be built against and still load (design section 14, F18). It holds because of

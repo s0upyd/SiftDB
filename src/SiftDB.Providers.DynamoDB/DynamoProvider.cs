@@ -35,8 +35,11 @@ public sealed class DynamoProvider : IDatabaseProvider
     /// </summary>
     public bool HasTransactions => true;
 
-    /// <summary>Any item can carry any attribute: a name the schema doesn't list is not a mistake (contract v17).</summary>
-    public DialectRules Dialect { get; } = DialectRules.Permissive with { KnownColumnsOnly = false };
+    /// <summary>
+    /// Any item can carry any attribute: a name the schema doesn't list is not a mistake (contract v17). PartiQL writes a
+    /// list after IN in square brackets and has no ARRAY or VALUES rows (contract v18).
+    /// </summary>
+    public DialectRules Dialect { get; } = DialectRules.Permissive with { KnownColumnsOnly = false, InListInBrackets = true, ArraysAndValueRows = false };
 
     /// <summary>
     /// What has been learnt about each account and region, shared by every sheet on it: attributes seen, tables sampled, the
