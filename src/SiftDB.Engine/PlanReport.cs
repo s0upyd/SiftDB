@@ -24,8 +24,13 @@ public sealed record PlanReportNode(
 
 /// <param name="Measure">"time" (analysed: widths are milliseconds) or "cost" (estimates: the planner's cost units).</param>
 /// <param name="ChangedData">The statement inserts, updates or deletes: analysed, it ran and was rolled back.</param>
+/// <param name="Tables">The tables the plan reads or writes, each once, for "Copy for AI" (F21) to describe.</param>
 public sealed record PlanReport(
-    bool Analyzed, string Measure, double? PlanningMs, double? ExecutionMs, bool ChangedData, string Text, PlanReportNode Root);
+    bool Analyzed, string Measure, double? PlanningMs, double? ExecutionMs, bool ChangedData, string Text, PlanReportNode Root,
+    IReadOnlyList<PlanTable> Tables);
+
+/// <summary>A table a plan names. <see cref="Schema"/> is null when the database did not say.</summary>
+public sealed record PlanTable(string? Schema, string Name);
 
 /// <summary>
 /// Turns a provider's plan into what the plan tab shows (design section 14, F6): sizes for the icicle graph, the advice
@@ -54,10 +59,22 @@ public static class PlanReporter
         var next = 0;
         var root = Node(plan.Root, plan.Analyzed, refs, ref next);
         return new PlanReport(plan.Analyzed, plan.Analyzed ? "time" : "cost", plan.PlanningMs, plan.ExecutionMs,
-            AnyChanges(plan.Root), plan.Text, root);
+            AnyChanges(plan.Root), plan.Text, root, Tables(plan.Root));
     }
 
     private static bool AnyChanges(PlanNode n) => n.ChangesData || n.Children.Any(AnyChanges);
+
+    private static List<PlanTable> Tables(PlanNode root)
+    {
+        var tables = new List<PlanTable>();
+        void Walk(PlanNode n)
+        {
+            if (n.Relation is { } rel && !tables.Contains(new PlanTable(n.Schema, rel))) tables.Add(new PlanTable(n.Schema, rel));
+            foreach (var c in n.Children) Walk(c);
+        }
+        Walk(root);
+        return tables;
+    }
 
     private static PlanReportNode Node(PlanNode n, bool analyzed, List<TableRef> refs, ref int next)
     {

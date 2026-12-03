@@ -182,6 +182,9 @@ public sealed partial class EngineHost : IAsyncDisposable
                 case "explain":
                     await ExplainAsync(id, root.GetProperty("connectionId").GetInt32(), root);
                     break;
+                case "planReview":
+                    await PlanReviewAsync(id, root.GetProperty("connectionId").GetInt32(), root);
+                    break;
                 case "checkRun":
                     await CheckRunAsync(id, root.GetProperty("connectionId").GetInt32(), root.GetProperty("sql").GetString()!);
                     break;

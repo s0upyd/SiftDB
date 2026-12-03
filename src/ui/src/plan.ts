@@ -40,7 +40,13 @@ interface Plan {
   changedData: boolean;
   text: string;
   root: PlanNode;
+  /** The tables the plan names, for "Copy for AI" to describe (design section 14, F21). */
+  tables: { schema: string | null; name: string }[];
 }
+
+/** "Hide values" beside Copy for AI: on unless turned off, remembered for this viewer only. */
+const HIDE_KEY = 'siftdb.planReview.hideValues';
+let hideValues = (() => { try { return localStorage.getItem(HIDE_KEY) !== 'off'; } catch { return true; } })();
 
 /** What a plan tab needs from its sheet. */
 export interface PlanContext {
@@ -108,6 +114,8 @@ export class PlanView implements ResultTab {
   private readonly graphBtn = document.createElement('button');
   private readonly stepsBtn = document.createElement('button');
   private readonly copyBtn = document.createElement('button');
+  private readonly aiBtn = document.createElement('button');
+  private readonly hideBox = document.createElement('input');
   private readonly bodyEl = document.createElement('div');
   private readonly graphEl = document.createElement('div');
   private readonly canvas = document.createElement('canvas');
@@ -167,7 +175,20 @@ export class PlanView implements ResultTab {
       this.copyBtn.textContent = ok ? 'Copied' : 'Could not copy';
       setTimeout(() => { this.copyBtn.textContent = 'Copy as text'; }, 1500);
     };
-    this.ctlEl.append(modes, this.copyBtn);
+    this.aiBtn.textContent = 'Copy for AI';
+    this.aiBtn.title = 'Copy the query, this plan and the tables it reads, with a request to review them, ready to paste into an AI assistant. SiftDB sends nothing itself.';
+    this.aiBtn.onclick = () => void this.copyForAi();
+    const hide = document.createElement('label');
+    hide.className = 'hidevalues';
+    hide.title = 'Replace values in the query and the plan (strings, numbers) with @v1, @v2… and leave out comments. Table and column names, and the table definitions, are kept.';
+    this.hideBox.type = 'checkbox';
+    this.hideBox.checked = hideValues;
+    this.hideBox.onchange = () => {
+      hideValues = this.hideBox.checked;
+      try { localStorage.setItem(HIDE_KEY, hideValues ? 'on' : 'off'); } catch { /* private window or blocked storage: this run only */ }
+    };
+    hide.append(this.hideBox, ' Hide values');
+    this.ctlEl.append(modes, this.copyBtn, this.aiBtn, hide);
     main.append(this.iconEl, text, this.ctlEl);
     this.statusEl.append(main);
 
@@ -258,6 +279,33 @@ export class PlanView implements ResultTab {
     }
     this.render();
     this.ctx.onFinished(this);
+  }
+
+  /** A finished plan, so "Copy for AI" has something to copy. */
+  get canCopyForAi() { return !!this.plan && !!this.source; }
+
+  /**
+   * "Copy for AI" (design section 14, F21): the engine formats the statement, describes the plan's tables and hides values
+   * if asked; this puts the answer on the clipboard.
+   */
+  async copyForAi() {
+    if (!this.plan || !this.source) return;
+    this.hideBox.checked = hideValues; // another plan tab may have changed it
+    const say = (text: string) => {
+      this.aiBtn.textContent = text;
+      setTimeout(() => { this.aiBtn.textContent = 'Copy for AI'; }, 1500);
+    };
+    this.aiBtn.disabled = true;
+    try {
+      const r = await this.ctx.bridge.request({
+        type: 'planReview', connectionId: this.connectionId, sql: this.source.sql, text: this.plan.text,
+        analyzed: this.plan.analyzed, tables: this.plan.tables, hideValues,
+      });
+      if (r.type === 'error') { say('Could not copy'); return; }
+      say(await writeClipboard(r.text as string) ? 'Copied' : 'Could not copy');
+    } finally {
+      this.aiBtn.disabled = false;
+    }
   }
 
   private link() {

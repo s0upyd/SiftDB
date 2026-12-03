@@ -153,4 +153,28 @@ public class PlanTests : IAsyncLifetime
         Assert.Equal("error", r.GetProperty("type").GetString());
         Assert.Contains("one statement", r.GetProperty("message").GetString());
     }
+
+    [SkippableFact]
+    public async Task Copy_for_AI_describes_the_tables_and_hides_values()
+    {
+        Require();
+        var sql = $"select id from {_t} where x = 42 and id::text like '%77'";
+        var plan = (await Explain(sql)).GetProperty("plan");
+        var tables = plan.GetProperty("tables").EnumerateArray().ToList();
+        Assert.Contains(tables, t => t.GetProperty("name").GetString() == _t && t.GetProperty("schema").GetString() == "public");
+
+        var r = await Send(new
+        {
+            type = "planReview", connectionId = _conn, sql, text = plan.GetProperty("text").GetString(), analyzed = false,
+            tables = plan.GetProperty("tables"), hideValues = true,
+        });
+        var text = r.GetProperty("text").GetString()!;
+        Assert.Contains("Review this PostgreSQL query", text);
+        Assert.Contains($"### public.{_t} (about 20,000 rows", text);
+        Assert.Contains($"CREATE TABLE public.{_t}", text);
+        Assert.Contains("x = @v1 /* integer */", text);   // in the query
+        Assert.Contains("'%' || @v2", text);               // the LIKE keeps its leading wildcard
+        Assert.DoesNotContain("= 42", text);
+        Assert.DoesNotContain("'%77'", text);
+    }
 }

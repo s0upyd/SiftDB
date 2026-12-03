@@ -7,6 +7,7 @@ import type { OtherSession } from './blockers';
 /** Which of the other sessions an event names are this window's own sheets (design section 14, F3). */
 type Mine = { pid: number; connectionId: number }[];
 import { ResultView } from './results';
+import { PlanView } from './plan';
 import { Command, CommandGroup, CommandRegistry, GROUPS, commands, shortcutOf } from './commands';
 import { PaletteItem, choose, paletteDone, paletteOpen, pickFrom, shortcutFor } from './palette';
 import { toggleMiniMap } from './minimap';
@@ -836,6 +837,13 @@ commands.add(
   {
     id: 'exportResult', label: 'Export result…', group: 'Results',
     when: () => !grid() ? false : grid()!.canExport() || 'Nothing to export yet.', run: () => grid()?.onExport(null),
+  },
+  {
+    // Design section 14, F21: the query, the plan and its tables, to paste into an AI assistant.
+    id: 'copyPlanForAi', label: 'Copy plan for AI review', group: 'Results',
+    description: 'query, plan and table definitions, values hidden unless turned off',
+    when: () => active?.currentResult instanceof PlanView ? active.currentResult.canCopyForAi || 'The plan has not finished yet.' : false,
+    run: () => { const r = active?.currentResult; if (r instanceof PlanView) void r.copyForAi(); },
   },
   { id: 'pinResult', label: 'Pin result', group: 'Results', description: 'the next run opens a new tab', when: () => active?.currentResult?.pinned === false, run: () => active?.togglePin() },
   { id: 'unpinResult', label: 'Unpin result', group: 'Results', description: 'the next run replaces it', when: () => !!active?.currentResult?.pinned, run: () => active?.togglePin() },
