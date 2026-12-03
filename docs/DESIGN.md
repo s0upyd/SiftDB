@@ -377,7 +377,7 @@ Reading: first rows and scrolling pass comfortably. The bridge and UI add about 
 
 ## 14. Planned features
 
-Agreed 2026-11-17, merged here 2026-11-18; F18 and F19 added 2026-11-25, F20 2026-11-26. Twenty features, in suggested build order. Each follows the existing rules: the **engine** decides and the UI only draws, **providers** supply anything specific to one database (new optional capabilities in the provider contract), and anything not implemented degrades quietly. References like "feature 9" or "(12)" mean the features below; `§` numbers mean the sections of this document.
+Agreed 2026-11-17, merged here 2026-11-18; F18 and F19 added 2026-11-25, F20 2026-11-26, F21 2026-12-03. Twenty-one features, in suggested build order. Each follows the existing rules: the **engine** decides and the UI only draws, **providers** supply anything specific to one database (new optional capabilities in the provider contract), and anything not implemented degrades quietly. References like "feature 9" or "(12)" mean the features below; `§` numbers mean the sections of this document.
 
 **Tracking:** the Status column is the list of what is left to build. When a feature (or part of one) is built, set its status here, and record what was built and decided in §11 the way earlier features are, with a "Not yet:" list for the rest.
 
@@ -403,6 +403,7 @@ Agreed 2026-11-17, merged here 2026-11-18; F18 and F19 added 2026-11-25, F20 202
 | F18 | Providers as plugins (own load context, safe load failure) | Provider contract (§2), `EngineHost`, Velopack package (§9), settings | **Built** (§11); Postgres is the first provider loaded this way |
 | F19 | DynamoDB provider (PartiQL) | F18, connection form (§8), contracts v14 (provider's own secret) and v15 (no schemas, LIMIT or transactions), v16 (full scans), v17 (learnt columns, result notes), F1 | **Built** (§11): reads, writes and the scan warning, tested against DynamoDB Local, queued transactions, learnt attributes and read capacity; later: `?` parameters (with bind variables) |
 | F20 | JSON viewer (a cell's JSON as a tree) | Value viewer (§11, grid), result grid menu, DynamoDB's maps and lists (F19), Postgres `json`/`jsonb` | **Built** (§11); Postgres-style paths later |
+| F21 | Copy a plan for an AI review (query, plan and schema, values hidden) | Visual EXPLAIN (F6), `ISqlParser.Tokenize`, `DescribeRelationAsync` and `ScriptAsync` (F13), Format SQL (F7), settings store | Not started |
 
 Features F7–F12 are small and independent, so they can be slotted in at any point, e.g. as quick wins between the bigger ones.
 
@@ -969,6 +970,36 @@ A `SELECT` whose `WHERE` doesn't fix the partition key with `=` (whether an `IN`
 - Large values: children drawn as they are opened, a list over 500 items shows the first 500 with "show more", and a value over a few MB opens as text with a note rather than freezing the page.
 
 **Not in the first version:** editing values, comparing two cells, and opening a JSON viewer for a whole result set (that is the JSON export).
+
+### F21. Copy a plan for an AI review
+
+**What:** asked for by a user on 2026-12-03. A **Copy for AI** button on a *Plan* result tab, next to *Copy as text* (F6). It puts one block of text on the clipboard, ready to paste into Claude or another assistant: "here is my query and its plan, are there any problems?" SiftDB never sends anything anywhere itself, and needs no API key.
+
+**Why the schema goes in too:** from a plan alone an assistant can spot seq scans, bad estimates, spills and nested loops, but "add an index on X" is a guess when it can't see which indexes already exist. The plan already names the tables, so SiftDB can add their definitions.
+
+**The text, in order:**
+1. **An instruction:** "Review this PostgreSQL 18.1 query and its execution plan. Point out performance or correctness problems and suggest fixes." The provider's display name and the server version go in, because advice differs between versions. With values hidden, a second line says so (below).
+2. **The SQL**, run through Format SQL (F7).
+3. **The plan** in the usual EXPLAIN text form, the same text as *Copy as text*. When the plan holds estimates only, a line says so and that EXPLAIN ANALYZE (`Ctrl+Shift+E`) would give a better review. The button never runs anything itself.
+4. **The schema, for each table the plan names** (`PlanNode` relations, without duplicates): `ScriptAsync(create)` for the table, then each index definition and the estimated row count from `DescribeRelationAsync`. A view goes in with its definition. A relation the provider can't describe is left out quietly.
+
+**Hiding values (on by default):** a **Hide values** checkbox beside the button, remembered in settings. The text goes to an outside service, so hiding is the default.
+- **In the SQL:** the provider's tokenizer (`ISqlParser.Tokenize`) already marks literals. Each `String` and `Number` token becomes a placeholder `@v1`, `@v2`, … (SiftDB's own variable syntax, §4), and `Comment` tokens are dropped, since comments often hold names and ticket numbers. This is token replacement, not pattern matching, so `E'...'`, dollar-quoted strings and literals inside casts and arrays are handled by the lexer the editor already uses.
+- **In the plan:** filter, index-condition and similar text is a SQL expression (`((email)::text = 'x@y.com'::text)`), so the same tokenizer is used. **One mapping covers both**: a value gets the same placeholder in the query and in the plan, so the assistant can still see which predicate belongs to which node.
+- **Shape is kept where it affects the plan:**
+  - **The type:** `@v1 /* text */`, `@v2 /* int */`, from a cast next to the literal or else the literal's kind.
+  - **LIKE patterns:** wildcards are kept, so `'%smith'` becomes `'%' || @v3`. A leading wildcard is what stops an index being used.
+  - **Harmless numbers:** `LIMIT`, `OFFSET` and `FETCH` counts, and `0` and `1`, are left as they are.
+- **The instruction says so:** "Literal values have been replaced with @v1, @v2… for privacy."
+- **`@variables` the user wrote** stay as they are. Check while building whether EXPLAIN shows them as parameters or as their values, and hide them in the plan text if they appear as values.
+- **Not hidden:** table and column names (hiding them would make index advice and the schema section useless; a separate "also hide names" option only if someone asks), and the schema itself (check-constraint and default expressions can hold literals, but those are definitions, not row data). The tooltip says what is and isn't hidden.
+- **What is lost:** Postgres can plan a common value differently from a rare one. Estimated vs actual rows still show the effect, so it can still be pointed out, just without naming the value.
+
+**Engine and UI:** the engine builds the whole text, since it has the parser, the plan and the provider connection, from a new call taking the plan tab's id and the *hide values* flag. The UI copies the result and shows "Copied", as *Copy as text* does. The palette (F12) gets a *Copy plan for AI review* command (`copyPlanForAi`), offered when the active result tab is a plan.
+
+**Providers:** no contract change. It works wherever `IPlanProvider` does (Postgres today). The schema lines come from F13's optional calls and drop out when a provider doesn't offer them.
+
+**Not in the first version:** an editable instruction in settings, sending the text to an assistant from inside SiftDB, and the same button for a query without a plan.
 
 
 ### Provider contract summary (all optional, with default "not supported" implementations)
