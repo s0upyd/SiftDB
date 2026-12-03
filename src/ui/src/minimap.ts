@@ -2,6 +2,7 @@
 // the editor. One box per table or alias, lines for the conditions that join them, a red box for a table nothing joins to
 // the rest, and a dashed line for a foreign key the statement does not use (clicking it writes the condition). The
 // engine works all of this out (JoinMapper); this only lays it out and draws it.
+import { loadSize, saveSize } from './sizes';
 
 /** What the engine sends with the sheet analysis (EngineHost "analyzeSheet", JoinMapper). Offsets are the editor's. */
 export interface JoinMap {
@@ -57,11 +58,11 @@ export function toggleMiniMap() {
 
 const WIDTH_KEY = 'siftdb.miniMapWidth';
 const DEFAULT_WIDTH = 320, MIN_WIDTH = 160, MIN_EDITOR = 240;
-let width = (() => { try { return Number(localStorage.getItem(WIDTH_KEY)) || DEFAULT_WIDTH; } catch { return DEFAULT_WIDTH; } })();
+let width = Math.max(MIN_WIDTH, loadSize(WIDTH_KEY, DEFAULT_WIDTH)); // a value that is not a sensible width gives the default (sizes.ts)
 
 function setWidth(px: number) {
   width = Math.round(Math.max(MIN_WIDTH, px));
-  try { localStorage.setItem(WIDTH_KEY, String(width)); } catch { /* private window or blocked storage: this run only */ }
+  saveSize(WIDTH_KEY, width);
   maps.forEach((m) => m.applyWidth());
 }
 

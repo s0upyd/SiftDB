@@ -8,6 +8,7 @@ import type { OtherSession } from './blockers';
 type Mine = { pid: number; connectionId: number }[];
 import { ResultView } from './results';
 import { PlanView } from './plan';
+import { fit, loadSize, saveSize } from './sizes';
 import { Command, CommandGroup, CommandRegistry, GROUPS, commands, shortcutOf } from './commands';
 import { PaletteItem, choose, paletteDone, paletteOpen, pickFrom, shortcutFor } from './palette';
 import { toggleMiniMap } from './minimap';
@@ -995,18 +996,28 @@ async function restoreSession() {
 
 // ---- schema tree width -------------------------------------------------------------------------------------------
 
-/** Dragging (or arrow keys) resizes the tree; the sheets take the rest. The width is remembered between runs. */
+/**
+ * Dragging (or arrow keys) resizes the tree; the sheets take the rest. The width chosen is remembered between runs, and
+ * fitted to the window whenever it changes size, so a narrow window never squeezes the sheets out (sizes.ts).
+ */
 function initSideSplitter() {
   const side = $('side'), split = $('sidesplit');
   const DEFAULT = 300, MIN = 160;
   const KEY = 'siftdb.sideWidth';
-  const setWidth = (px: number, save = true) => {
-    const max = Math.max(MIN, $('main').clientWidth - 640); // leave the sheets room for their toolbar
-    const w = Math.round(Math.max(MIN, Math.min(px, max)));
-    side.style.width = `${w}px`;
-    if (save) try { localStorage.setItem(KEY, String(w)); } catch { /* private window or blocked storage: fine */ }
+  let preferred = loadSize(KEY, DEFAULT);
+  const apply = () => {
+    const main = $('main').clientWidth;
+    if (main === 0) return; // not laid out yet
+    side.style.width = `${fit(preferred, MIN, main - 640)}px`; // leave the sheets room for their toolbar
   };
-  try { const saved = Number(localStorage.getItem(KEY)); if (saved) setWidth(saved, false); } catch { /* ignore */ }
+  const choose = (px: number) => {
+    preferred = px;
+    apply();
+    preferred = side.offsetWidth || preferred;
+    saveSize(KEY, preferred);
+  };
+  apply();
+  new ResizeObserver(() => apply()).observe($('main'));
 
   let startX = 0, startW = 0;
   split.onpointerdown = (e) => {
@@ -1015,15 +1026,23 @@ function initSideSplitter() {
     startX = e.clientX; startW = side.offsetWidth;
     e.preventDefault();
   };
-  split.onpointermove = (e) => { if (split.hasPointerCapture(e.pointerId)) setWidth(startW + e.clientX - startX); };
-  const end = (e: PointerEvent) => { split.classList.remove('dragging'); split.releasePointerCapture?.(e.pointerId); };
+  split.onpointermove = (e) => {
+    if (!split.hasPointerCapture(e.pointerId)) return;
+    preferred = startW + e.clientX - startX;
+    apply();
+  };
+  const end = (e: PointerEvent) => {
+    if (split.classList.contains('dragging')) choose(side.offsetWidth);
+    split.classList.remove('dragging');
+    split.releasePointerCapture?.(e.pointerId);
+  };
   split.onpointerup = end;
   split.onpointercancel = end;
-  split.ondblclick = () => setWidth(DEFAULT);
+  split.ondblclick = () => choose(DEFAULT);
   split.onkeydown = (e) => {
     const step = e.shiftKey ? 80 : 20;
-    if (e.key === 'ArrowLeft') setWidth(side.offsetWidth - step);
-    else if (e.key === 'ArrowRight') setWidth(side.offsetWidth + step);
+    if (e.key === 'ArrowLeft') choose(side.offsetWidth - step);
+    else if (e.key === 'ArrowRight') choose(side.offsetWidth + step);
     else return;
     e.preventDefault();
   };

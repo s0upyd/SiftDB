@@ -8,6 +8,7 @@ import { BlockerBar, OtherSession, OwnSheet, OwnSheets, blockingNote } from './b
 import { applyIcons, spinner } from './icons';
 import { showMenu } from './menu';
 import { revealSelectedTab, scrollTabsWithWheel } from './tabs';
+import { fit, loadSize, saveSize } from './sizes';
 
 export type TxState = 'none' | 'open' | 'changed' | 'failed';
 
@@ -16,6 +17,10 @@ export interface FinishedRun { outcome: 'complete' | 'error' | 'cancelled'; ms: 
 
 /** Shorter runs never mark the tab: you would hardly have switched away, and a marker for every query is noise. */
 const FINISHED_MARK_MIN_MS = 10_000;
+
+/** The editor's height (design section 6), the same for every sheet's start and kept between runs. */
+const EDITOR_HEIGHT_KEY = 'siftdb.editorHeight';
+const DEFAULT_EDITOR_HEIGHT = 190;
 
 /** What a sheet connects to: a saved connection, or a pasted connection string (which never reaches the DOM). */
 export type Target = { kind: 'saved'; id: string } | { kind: 'string'; cs: string };
@@ -265,15 +270,31 @@ export class Sheet {
     this.updateButtons();
   }
 
-  /** The editor (and the map beside it) keeps the height it is given; the results take the rest. Dragging, or arrow keys on the focused bar. */
+  /**
+   * The editor (and the map beside it) keeps the height it is given; the results take the rest. Dragging, or arrow keys on
+   * the focused bar. The height chosen last, in any sheet, is kept between runs and is where new sheets start; each sheet
+   * fits it to the room it has whenever its size changes (a hidden sheet waits until it is shown).
+   */
   private initSplitter() {
     const { splitter, editorArea: box } = this.el;
     const MIN_EDITOR = 80, MIN_RESULTS = 140;
-    const setHeight = (px: number) => {
+    let preferred = loadSize(EDITOR_HEIGHT_KEY, DEFAULT_EDITOR_HEIGHT);
+    const apply = () => {
+      if (this.root.clientHeight === 0) { box.style.height = `${Math.round(preferred)}px`; return; } // hidden: no room to measure yet
       const room = this.root.clientHeight - box.offsetTop - MIN_RESULTS;
-      box.style.height = `${Math.round(Math.max(MIN_EDITOR, Math.min(px, room)))}px`;
+      box.style.height = `${fit(preferred, MIN_EDITOR, room)}px`;
       this.editor.layout();
     };
+    // Chosen by the user: what they see is what is kept.
+    const choose = (px: number) => {
+      preferred = px;
+      apply();
+      preferred = box.offsetHeight || preferred;
+      saveSize(EDITOR_HEIGHT_KEY, preferred);
+    };
+    apply();
+    new ResizeObserver(() => apply()).observe(this.root);
+
     let startY = 0, startH = 0;
     splitter.onpointerdown = (e) => {
       splitter.setPointerCapture(e.pointerId);
@@ -281,15 +302,23 @@ export class Sheet {
       startY = e.clientY; startH = box.offsetHeight;
       e.preventDefault();
     };
-    splitter.onpointermove = (e) => { if (splitter.hasPointerCapture(e.pointerId)) setHeight(startH + e.clientY - startY); };
-    const end = (e: PointerEvent) => { splitter.classList.remove('dragging'); splitter.releasePointerCapture?.(e.pointerId); };
+    splitter.onpointermove = (e) => {
+      if (!splitter.hasPointerCapture(e.pointerId)) return;
+      preferred = startH + e.clientY - startY;
+      apply();
+    };
+    const end = (e: PointerEvent) => {
+      if (splitter.classList.contains('dragging')) choose(box.offsetHeight);
+      splitter.classList.remove('dragging');
+      splitter.releasePointerCapture?.(e.pointerId);
+    };
     splitter.onpointerup = end;
     splitter.onpointercancel = end;
-    splitter.ondblclick = () => setHeight(190);
+    splitter.ondblclick = () => choose(DEFAULT_EDITOR_HEIGHT);
     splitter.onkeydown = (e) => {
       const step = e.shiftKey ? 80 : 20;
-      if (e.key === 'ArrowUp') setHeight(box.offsetHeight - step);
-      else if (e.key === 'ArrowDown') setHeight(box.offsetHeight + step);
+      if (e.key === 'ArrowUp') choose(box.offsetHeight - step);
+      else if (e.key === 'ArrowDown') choose(box.offsetHeight + step);
       else return;
       e.preventDefault();
     };
