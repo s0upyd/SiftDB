@@ -967,6 +967,8 @@ async function openRecentFile() {
 }
 applyIcons(document);
 $('settings').onclick = () => void openSettings();
+// The command box on the toolbar (design section 14, F12): the palette, for those who don't know F1.
+$('commandBox').onclick = () => void openPalette();
 $('update').onclick = () => bridge.send({ type: 'applyUpdate' });
 
 /** At startup: the sheets from last time, in order, without connecting (design section 6). Nothing saved: one new sheet. */

@@ -40,6 +40,13 @@
     .bar .grow { flex: 1; }
     select { color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; }
     #connPick { min-width: 220px; max-width: 420px; }
+    /* The command box: looks like a search field, opens the palette. Shrinks before anything else on the bar does. */
+    #commandBox { flex: 0 1 360px; min-width: 120px; display: inline-flex; align-items: center; gap: 8px; padding: 3px 8px;
+                  border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--dim); cursor: pointer; }
+    #commandBox:hover { border-color: var(--accent); color: var(--fg); }
+    #commandBox .ticon { flex: none; }
+    #commandBox .label { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #commandBox kbd { flex: none; font: 11px Consolas, monospace; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; }
     /* A downloaded update, waiting for a restart: the one accent-filled button, so it is noticed but never in the way. */
     /* Toolbar icon buttons: square, the icon in one colour that says what the action does (applyIcons in icons.ts). */
     button.ib { padding: 4px 6px; display: inline-flex; align-items: center; justify-content: center; line-height: 0; }
@@ -602,6 +609,9 @@
     <button id="editConn" class="ib" data-icon="edit" aria-label="Edit connection" title="Edit the selected saved connection"></button>
     <button id="saveAs" class="ib" data-icon="saveConnection" hidden aria-label="Save connection as" title="Save this connection string as a named connection"></button>
     <button id="newConn" class="ib" data-icon="newConnection" aria-label="New connection" title="New saved connection"></button>
+    <span class="grow"></span>
+    <!-- The command palette, always in sight (design section 14, F12), like VS Code's command center. -->
+    <button id="commandBox" data-icon="search" aria-label="Search commands" title="Search every command: run, format, export, settings… (F1)"><span class="label">Search commands</span><kbd>F1</kbd></button>
     <span class="grow"></span>
     <button id="openFile" class="ib" data-icon="open" aria-label="Open file" title="Open a .sql file in a sheet (Ctrl+O)"></button>
     <button id="saveFile" class="ib" data-icon="save" aria-label="Save" title="Save the visible sheet (Ctrl+S). Ctrl+Shift+S saves it under a new name."></button>
