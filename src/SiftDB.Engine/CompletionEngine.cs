@@ -222,8 +222,8 @@ public static class CompletionEngine
     /// (so <c>person.</c> still helps when the table is <c>"Person"</c>).</summary>
     private static ScopeEntry? FindByQualifier(List<ScopeEntry> scope, Ident qualifier, IIdentifierPolicy policy)
     {
-        var meaning = qualifier.Meaning(policy);
-        return scope.FirstOrDefault(e => e.Rel is not null && (e.AliasId ?? e.NameId).Meaning(policy) == meaning)
+        // As the resolver matches it, so Person. finds "Person"; then, while typing, any case-insensitive guess.
+        return ScopeAnalyzer.OwnerOf(scope, qualifier, policy)
                ?? scope.FirstOrDefault(e => e.Rel is not null && Eq((e.AliasId ?? e.NameId).Name, qualifier.Name));
     }
 

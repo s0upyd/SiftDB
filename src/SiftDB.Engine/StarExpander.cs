@@ -70,8 +70,8 @@ public static class StarExpander
             {
                 // qualifier.* ; a three-part schema.table.* is left alone
                 if (i < 3 || !IsName(st[i - 2]) || IsPunct(st[i - 3], text, '.') || !StartsItem(st[i - 3], text)) continue;
-                var q = Ident.From(st[i - 2], text).Meaning(policy);
-                var owner = scope.Entries.FirstOrDefault(e => (e.AliasId ?? e.NameId).Meaning(policy) == q);
+                // Person.* over "Person" too, as the resolver reads it (it quotes the qualifier to match).
+                var owner = OwnerOf(scope.Entries, Ident.From(st[i - 2], text), policy);
                 if (owner is null) continue;
                 Add(actions, st, i - 2, i, text, [owner], policy, layout, qualify: true);
             }

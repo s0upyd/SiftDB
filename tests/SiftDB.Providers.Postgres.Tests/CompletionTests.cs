@@ -159,6 +159,15 @@ public class CompletionTests
         Assert.Equal(["PersonId", "FirstName", "LastName"], Labels("select \"Person\".| from \"Person\""));
     }
 
+    // Unquoted, as typed in Assisted mode: the resolver quotes the qualifier, so completion must find the table too.
+    [Theory]
+    [InlineData("select Person.| from \"Person\"")]
+    [InlineData("select Person.| from Person")]
+    [InlineData("select \"Person\".| from Person")]
+    [InlineData("select * from Person join Email on Email.PersonId = Person.|")]
+    public void A_table_name_qualifier_finds_the_table_however_it_is_quoted(string marked) =>
+        Assert.Equal(["PersonId", "FirstName", "LastName"], Labels(marked));
+
     [Fact]
     public void An_aliased_table_is_not_reachable_by_its_own_name()
     {

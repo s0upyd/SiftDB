@@ -15,6 +15,7 @@ public class StarExpanderTests
         new SchemaInfo("public", [
             Table("Order", "Id", "CustomerId", "Total"),
             Table("customer", "id", "name", "select"),
+            Table("Person", "PersonId", "Name"),
             Table("wide", Enumerable.Range(1, 30).Select(i => $"column_number_{i}").ToArray()),
         ]),
     ]);
@@ -36,6 +37,10 @@ public class StarExpanderTests
     [InlineData("select * from \"Order\", customer", // 112 characters on one line, past the width: one per line
         "select\n    \"Order\".\"Id\",\n    \"Order\".\"CustomerId\",\n    \"Order\".\"Total\",\n    customer.id,\n    customer.name,\n    customer.\"select\" from \"Order\", customer")]
     [InlineData("select * from public.customer", "select id, name, \"select\" from public.customer")]
+    // A table name as qualifier, however it is quoted: the qualifier is rewritten as the table needs it.
+    [InlineData("select Person.* from \"Person\"", "select \"Person\".\"PersonId\", \"Person\".\"Name\" from \"Person\"")]
+    [InlineData("select \"Person\".* from \"Person\"", "select \"Person\".\"PersonId\", \"Person\".\"Name\" from \"Person\"")]
+    [InlineData("select person.* from \"Person\"", "select \"Person\".\"PersonId\", \"Person\".\"Name\" from \"Person\"")]
     public void Expands(string sql, string expected)
     {
         var a = Assert.Single(Find(sql));

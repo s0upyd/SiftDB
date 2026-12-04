@@ -168,6 +168,38 @@ internal static class ScopeAnalyzer
 
     // ---- token helpers shared with the engines that use this ------------------------------------------------
 
+    /// <summary>
+    /// How a qualifier must be written to name a table in scope: its alias as given, or else the table's real name (which
+    /// is what the identifier resolver corrects its FROM entry to).
+    /// </summary>
+    public static string QualifierTarget(ScopeEntry e, IIdentifierPolicy policy) => e.AliasId is { } a ? a.Meaning(policy) : e.Rel!.Name;
+
+    /// <summary>
+    /// The table a qualifier (<c>Person</c> in <c>Person.Name</c>) refers to, matched as names are: exactly, else by
+    /// spelling (an unquoted <c>Person</c> for <c>"Person"</c>), else ignoring case. Null for a derived table or CTE, for
+    /// no match, or when two tables match equally well. Shared by the resolver, completion and Expand *, so they agree.
+    /// </summary>
+    public static ScopeEntry? OwnerOf(IReadOnlyList<ScopeEntry> entries, Ident qualifier, IIdentifierPolicy policy)
+    {
+        var meaning = qualifier.Meaning(policy);
+        if (entries.FirstOrDefault(e => (e.AliasId ?? e.NameId).Meaning(policy) == meaning) is { } exact) return exact.Rel is null ? null : exact;
+        var matches = entries.Where(e => e.Rel is not null)
+            .Select(e => (e, Level: NameMatch(qualifier, QualifierTarget(e, policy), policy))).Where(m => m.Level != 0).ToList();
+        if (matches.Count == 0) return null;
+        var best = matches.Min(m => m.Level);
+        var top = matches.Where(m => m.Level == best).ToList();
+        return top.Count == 1 ? top[0].e : null;
+    }
+
+    /// <summary>1 = <paramref name="id"/> already means <paramref name="actual"/>; 2 = same spelling but it would fold
+    /// differently; 3 = differs only in case; 0 = no relation.</summary>
+    public static int NameMatch(Ident id, string actual, IIdentifierPolicy policy)
+    {
+        if (id.Meaning(policy) == actual) return 1;
+        if (id.Name == actual) return 2;
+        return string.Equals(id.Name, actual, StringComparison.OrdinalIgnoreCase) ? 3 : 0;
+    }
+
     public static string Text(SqlToken t, string text) => text.Substring(t.Start, t.Length);
     public static bool IsPunct(SqlToken t, string text, char c) => t.Kind == SqlTokenKind.Punctuation && text[t.Start] == c;
     public static bool IsKeywordWord(SqlToken t, string text, string word) =>

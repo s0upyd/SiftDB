@@ -79,21 +79,9 @@ public static class IdentifierResolver
 
         var mixedScope = resolved.Count != scope.Entries.Count; // a derived table or CTE may own columns we cannot see
 
-        // How a qualifier must be written to name a table in scope: its alias as given, or else the table's real name
-        // (which is what its FROM entry is corrected to).
-        string Target(ScopeEntry e) => e.AliasId is { } a ? a.Meaning(policy) : e.Rel!.Name;
-        // The table a qualifier refers to, matched as names are (exactly, else by spelling, else ignoring case), so that
-        // Person.x finds "Person" just as Person in FROM does. Null for a derived table or CTE, or when two tables match.
-        ScopeEntry? OwnerOf(Ident qualifier)
-        {
-            var meaning = qualifier.Meaning(policy);
-            if (scope.Entries.FirstOrDefault(e => (e.AliasId ?? e.NameId).Meaning(policy) == meaning) is { Rel: null }) return null;
-            var matches = resolved.Select(e => (e, Level: Level(qualifier, Target(e), policy))).Where(m => m.Level != 0).ToList();
-            if (matches.Count == 0) return null;
-            var best = matches.Min(m => m.Level);
-            var top = matches.Where(m => m.Level == best).ToList();
-            return top.Count == 1 ? top[0].e : null;
-        }
+        // Person.x finds "Person" just as Person in FROM does, and the qualifier is written as that table needs.
+        string Target(ScopeEntry e) => ScopeAnalyzer.QualifierTarget(e, policy);
+        ScopeEntry? OwnerOf(Ident qualifier) => ScopeAnalyzer.OwnerOf(scope.Entries, qualifier, policy);
 
         for (var i = 0; i < st.Count; i++)
         {
@@ -370,12 +358,7 @@ public static class IdentifierResolver
 
     /// <summary>1 = it already means <paramref name="actual"/>; 2 = same spelling but would fold differently;
     /// 3 = differs only in case; 0 = no relation.</summary>
-    private static int Level(Ident id, string actual, IIdentifierPolicy policy)
-    {
-        if (id.Meaning(policy) == actual) return 1;
-        if (id.Name == actual) return 2;
-        return string.Equals(id.Name, actual, StringComparison.OrdinalIgnoreCase) ? 3 : 0;
-    }
+    private static int Level(Ident id, string actual, IIdentifierPolicy policy) => ScopeAnalyzer.NameMatch(id, actual, policy);
 
     private static (string Name, int Level)? BestColumn(RelationInfo rel, Ident id, IIdentifierPolicy policy)
     {
