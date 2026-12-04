@@ -115,6 +115,17 @@ public sealed partial class EngineHost
         Event(new { type = "rowQuery", replyTo = id, sql = RowQuerySql(state.Provider.Identifiers, ReadKey(root)) });
     }
 
+    /// <summary>"narrowQuery": the result's statement, rewritten to return only some of its columns (<see cref="ColumnNarrower"/>).</summary>
+    private void NarrowQuery(int id, int connectionId, JsonElement root)
+    {
+        if (!_connections.TryGetValue(connectionId, out var state)) { Error(id, "Unknown connection"); return; }
+        static List<string> Names(JsonElement e) => e.EnumerateArray().Select(c => c.GetString()!).ToList();
+        var r = ColumnNarrower.Narrow(StatementSplitter.For(state.Provider.Parser), state.Provider.Identifiers, root.GetProperty("sql").GetString()!,
+            Names(root.GetProperty("columns")), Names(root.GetProperty("keep")), derivedTables: state.Provider.Dialect.KnownColumnsOnly);
+        if (r.Error is not null) { Error(id, r.Error); return; }
+        Event(new { type = "narrowQuery", replyTo = id, sql = r.Sql });
+    }
+
     /// <summary><c>select * from "Customer" where "Id" = 42</c>. A number is written bare, anything else as a string literal,
     /// which the database reads as the column's type. The schema is written unless it is <c>public</c>.</summary>
     public static string RowQuerySql(IIdentifierPolicy policy, RowKey key)

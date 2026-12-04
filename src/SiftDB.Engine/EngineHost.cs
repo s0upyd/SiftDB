@@ -168,6 +168,9 @@ public sealed partial class EngineHost : IAsyncDisposable
                 case "rowQuery":
                     RowQuery(id, root.GetProperty("connectionId").GetInt32(), root);
                     break;
+                case "narrowQuery":
+                    NarrowQuery(id, root.GetProperty("connectionId").GetInt32(), root);
+                    break;
                 case "referencedBy":
                     await ReferencedByAsync(id, root.GetProperty("connectionId").GetInt32(), root);
                     break;

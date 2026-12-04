@@ -1008,6 +1008,15 @@ A `SELECT` whose `WHERE` doesn't fix the partition key with `=` (whether an `IN`
 
 **Not in the first version:** an editable instruction in settings, sending the text to an assistant from inside SiftDB, and the same button for a query without a plan.
 
+### F22. Run again with only the columns that have values (built)
+
+**What:** in the result grid's right-click menu, *Run again with only the columns that have values in this row* (or *in these N rows*, for a selection of up to 1,000 loaded rows). It shows how many columns it keeps ("12 of 40"), and is greyed when it would keep all or none of them. Useful on wide tables where one row fills only a few columns.
+
+- **Like following a foreign key (F4):** the new statement goes at the end of the sheet and runs in a result tab of its own, so the one it came from stays.
+- **The engine writes the SQL** (`ColumnNarrower`, bridge call `narrowQuery`). A plain `select * from …` has its `*` replaced by the names, quoted as the dialect needs. Anything else is wrapped, `select a, b from (…) as t`, which keeps what the statement returned, minus the other columns. `select distinct *`, set operations, and a result with the same name twice are always wrapped.
+- **Declined, with a toast saying why:** several statements, something that isn't a query (`update … returning`), or two kept columns with the same name.
+- **DynamoDB:** PartiQL has no derived tables, so only the `select *` form works there. The `…other` column (attributes without a column of their own) can't be named, so it is left out.
+
 
 ### Provider contract summary (all optional, with default "not supported" implementations)
 

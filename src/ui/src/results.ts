@@ -570,7 +570,45 @@ export class ResultView implements ResultTab {
       if (!values) continue;
       items.push({ label: this.keys.length > 1 ? `Referenced by… (${this.keyName(key)})` : 'Referenced by…', action: () => void this.referencedBy(key, values, x, y) });
     }
+    const narrow = this.narrowItem(cell);
+    if (narrow) items.push(narrow);
     return items;
+  }
+
+  // ---- only the columns with values ------------------------------------------------------------------------------
+
+  /** Selected rows looked at, at most: past this, only the row clicked counts (the menu must open at once). */
+  private static readonly NARROW_MAX_ROWS = 1000;
+
+  /**
+   * "Run again with only columns that have values": the statement again, as a new statement at the end of the sheet,
+   * returning only the columns not NULL in the selected rows (or the row clicked). The engine writes the SQL.
+   */
+  private narrowItem(cell: Cell): MenuItem | null {
+    if (this.dry || !this.done || this.state !== 'complete' || !this.columns.length || !this.sql) return null;
+    const r = this.grid.selection;
+    const many = r && r.r1 > r.r0 && cell.row >= r.r0 && cell.row <= r.r1
+      && r.r1 - r.r0 < ResultView.NARROW_MAX_ROWS && r.r1 < this.store.loadedRows;
+    const rows = many ? ResultView.rowsFrom(r.r0, r.r1 - r.r0 + 1) : [cell.row];
+    // DynamoDB's "…other" holds attributes without a column of their own: it is not a column that can be named.
+    const named = this.columns.map((c, i) => ({ name: c.name, i })).filter((c) => c.name !== '…other');
+    const keep = named.filter((c) => rows.some((row) => {
+      const b = this.store.batchFor(row);
+      return !!b && cellText(b, c.i, row - b.startRow) !== null;
+    }));
+    const where = rows.length > 1 ? `these ${rows.length} rows` : 'this row';
+    return {
+      label: `Run again with only the columns that have values in ${where}`,
+      shortcut: `${keep.length} of ${named.length}`,
+      disabled: keep.length === 0 || keep.length === named.length,
+      action: () => void this.runNarrowed(named.map((c) => c.name), keep.map((c) => c.name)),
+    };
+  }
+
+  private async runNarrowed(columns: string[], keep: string[]) {
+    const r = await this.ctx.bridge.request({ type: 'narrowQuery', connectionId: this.connectionId, sql: this.sql, columns, keep });
+    if (r.type === 'error') { toast(this.gridEl, `Could not narrow it: ${r.message}`, 'warn'); return; }
+    this.ctx.openQuery(r.sql as string);
   }
 
   /** How a key is told apart from the result's others: its columns, and its table when the result reads from several. */
