@@ -2,6 +2,18 @@
 
 What changed in each SiftDB release. Generated from the commit messages by git-cliff (see cliff.toml); do not edit it by hand.
 
+## 0.7.0 - 2026-12-04
+
+### Highlights
+
+- Run a query again with only the columns that have values in a row
+- Group saved connections, and show just their names in the connection list
+
+### Fixes
+
+- Assisted mode quotes a table name used before a column, as in Person.Name
+- Expand * works on a table name used as a qualifier, however it is quoted
+
 ## 0.6.0 - 2026-12-03
 
 ### Highlights
