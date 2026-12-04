@@ -8,6 +8,7 @@ namespace SiftDB.Engine;
 /// <param name="RememberPassword">False: connecting asks for the password (once per app run).</param>
 /// <param name="AutoTransaction">Begin a transaction before the first statement that may change something (design
 /// section 7). Has no effect on a read-only connection.</param>
+/// <param name="Group">Optional: the heading the connection is listed under in the picker. Null: no group.</param>
 public sealed record SavedConnection(
     string Id,
     string Name,
@@ -15,7 +16,8 @@ public sealed record SavedConnection(
     IReadOnlyDictionary<string, string> Fields,
     bool RememberPassword,
     bool ReadOnly,
-    bool AutoTransaction = false);
+    bool AutoTransaction = false,
+    string? Group = null);
 
 /// <summary>Where saved passwords live. Values are secrets: never log them or send them to the UI.</summary>
 public interface ISecretStore
@@ -101,6 +103,7 @@ public sealed class ConnectionStore
             {
                 Id = id,
                 Name = name,
+                Group = string.IsNullOrWhiteSpace(connection.Group) ? null : connection.Group.Trim(),
                 Fields = connection.Fields.Where(f => !string.IsNullOrWhiteSpace(f.Value)).ToDictionary(f => f.Key, f => f.Value.Trim()),
             };
             var at = list.FindIndex(c => c.Id == id);
@@ -159,7 +162,8 @@ public sealed class ConnectionStore
                 .ToList();
             foreach (var c in stored) if (c.Other is { Count: > 0 } other) _unknown[c.Id!] = other;
             _connections = stored
-                .Select(c => new SavedConnection(c.Id!, c.Name!, c.Provider!, c.Fields ?? new(), c.RememberPassword, c.ReadOnly, c.AutoTransaction))
+                .Select(c => new SavedConnection(c.Id!, c.Name!, c.Provider!, c.Fields ?? new(), c.RememberPassword, c.ReadOnly, c.AutoTransaction,
+                    string.IsNullOrWhiteSpace(c.Group) ? null : c.Group))
                 .ToList();
             _lastUsed = file.LastUsed;
             return _connections;
@@ -181,7 +185,7 @@ public sealed class ConnectionStore
             Connections = connections.Select(c => new StoredConnection
             {
                 Id = c.Id, Name = c.Name, Provider = c.Provider, Fields = new Dictionary<string, string>(c.Fields),
-                RememberPassword = c.RememberPassword, ReadOnly = c.ReadOnly, AutoTransaction = c.AutoTransaction,
+                RememberPassword = c.RememberPassword, ReadOnly = c.ReadOnly, AutoTransaction = c.AutoTransaction, Group = c.Group,
                 Other = _unknown.GetValueOrDefault(c.Id),
             }).ToList(),
         };
@@ -206,6 +210,7 @@ public sealed class ConnectionStore
         public bool RememberPassword { get; set; }
         public bool ReadOnly { get; set; }
         public bool AutoTransaction { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Group { get; set; }
 
         /// <summary>Settings a later version added keep their values when this version rewrites the file.</summary>
         [JsonExtensionData] public Dictionary<string, JsonElement>? Other { get; set; }

@@ -35,6 +35,8 @@ export interface ProviderInfo {
 export interface SavedConnection {
   id: string;
   name: string;
+  /** The heading it is listed under in the picker; absent or null: no group. */
+  group?: string | null;
   provider: string;
   fields: Record<string, string>;
   rememberPassword: boolean;
@@ -67,6 +69,24 @@ export class ConnectionCatalog {
   }
 
   byId(id: string) { return this.saved.find((c) => c.id === id); }
+
+  /**
+   * The saved connections as the picker lists them: those without a group first, then each group under its heading,
+   * groups alphabetically. Groups match ignoring case ("Dev" and "dev" are one), shown as first spelled.
+   */
+  grouped(): { group: string | null; connections: SavedConnection[] }[] {
+    const groups = new Map<string, { group: string; connections: SavedConnection[] }>();
+    const loose: SavedConnection[] = [];
+    for (const c of this.saved) {
+      const g = c.group?.trim();
+      if (!g) { loose.push(c); continue; }
+      const key = g.toLocaleLowerCase();
+      if (!groups.has(key)) groups.set(key, { group: g, connections: [] });
+      groups.get(key)!.connections.push(c);
+    }
+    const sorted = [...groups.values()].sort((a, b) => a.group.localeCompare(b.group, undefined, { sensitivity: 'base' }));
+    return [...(loose.length ? [{ group: null, connections: loose }] : []), ...sorted];
+  }
   provider(id: string) { return this.providers.find((p) => p.id === id); }
 
   /** "host:port / database", for telling connections apart; "region · endpoint" for one that has a region (DynamoDB). */
@@ -271,6 +291,12 @@ export async function editConnection(bridge: Bridge, catalog: ConnectionCatalog,
 
   let values: Record<string, string> = { ...(existing?.fields ?? start.fields ?? {}) };
   const name = el('input', { type: 'text', value: existing?.name ?? '', spellcheck: false, required: true, placeholder: 'e.g. dev, shop (read-only)' });
+  // Optional. The groups already in use are offered, so a group is not spelled two ways.
+  const group = el('input', { type: 'text', value: existing?.group ?? '', spellcheck: false, placeholder: 'e.g. Work, Local (optional)' });
+  const groupBox = comboBox(group, () => {
+    const used = catalog.grouped().flatMap((g) => (g.group ? [g.group] : []));
+    return Promise.resolve(used.length ? used : 'No groups yet. Type one to start a group.');
+  }, '');
 
   // The database type comes first: everything below it is drawn from that provider's description. A saved connection
   // keeps its type (its fields mean nothing to another one), and so does one taken from a pasted string (already parsed).
@@ -447,7 +473,7 @@ export async function editConnection(bridge: Bridge, catalog: ConnectionCatalog,
   const readForm = () => {
     for (const [key, c] of controls) values[key] = c.disabled ? '' : c.value.trim();
     return {
-      id: existing?.id, name: name.value.trim(), provider: provider.id, fields: { ...values },
+      id: existing?.id, name: name.value.trim(), group: group.value.trim() || null, provider: provider.id, fields: { ...values },
       rememberPassword: remember.box.checked, readOnly: readOnly.box.checked, autoTransaction: auto.box.checked,
     };
   };
@@ -518,7 +544,8 @@ export async function editConnection(bridge: Bridge, catalog: ConnectionCatalog,
     el('h2', { textContent: existing ? `Edit ${existing.name}` : 'New connection' }),
     existing ? el('p', { className: 'dim', textContent: 'Changes apply the next time a sheet connects.' }) : '',
     row('Database type', type, typeHelp),
-    row('Name', name, 'Sheet files refer to the connection by this name, so it must be unique.'),
+    row('Name', name, 'Sheet files refer to the connection by this name, so it must be unique (ignoring case).'),
+    row('Group', groupBox, "Optional. The connection list shows connections under the group's heading.", group),
     el('fieldset', {}, legend, serverFields, secretRow, remember.wrap, databaseFields),
     securitySet,
     el('fieldset', {}, el('legend', { textContent: 'Safety' }), readOnly.wrap, auto.wrap),
@@ -536,6 +563,9 @@ export async function editConnection(bridge: Bridge, catalog: ConnectionCatalog,
     e.preventDefault(); // stay open until the engine has said yes
     const m = missing();
     if (m) { setStatus(m === name ? 'Give the connection a name.' : 'Fill in the required fields.', 'error'); m.focus(); return; }
+    // The engine refuses a duplicate too; asked here first so the focus can go to the name.
+    const taken = catalog.saved.find((c) => c.id !== existing?.id && c.name.toLocaleLowerCase() === name.value.trim().toLocaleLowerCase());
+    if (taken) { setStatus(`There is already a connection called '${taken.name}'. Names must be unique, ignoring case.`, 'error'); name.focus(); return; }
     save.disabled = true;
     const r = await bridge.request({ type: 'saveConnection', connection: readForm(), ...passwordPart() });
     save.disabled = false;

@@ -329,11 +329,19 @@ function renderPicker() {
   none.disabled = true;
   pickEl.replaceChildren(
     ...(choice === NONE_CHOICE ? [none] : []),
-    ...catalog.saved.map((c) => {
-      // Its provider didn't load (F18): listed, greyed, and not pickable; one a sheet already shows stays shown.
-      const o = option(`saved:${c.id}`, `${c.name}${c.unavailable ? ' (unavailable)' : c.readOnly ? ' (read-only)' : ''} — ${catalog.describe(c)}`);
-      if (c.unavailable) { o.disabled = true; o.title = c.unavailable; }
-      return o;
+    // Just the names (the server is in the tooltip), those in a group under its heading.
+    ...catalog.grouped().flatMap(({ group, connections }) => {
+      const options = connections.map((c) => {
+        // Its provider didn't load (F18): listed, greyed, and not pickable; one a sheet already shows stays shown.
+        const o = option(`saved:${c.id}`, `${c.name}${c.unavailable ? ' (unavailable)' : c.readOnly ? ' (read-only)' : ''}`);
+        if (c.unavailable) { o.disabled = true; o.title = c.unavailable; }
+        return o;
+      });
+      if (!group) return options;
+      const g = document.createElement('optgroup');
+      g.label = group;
+      g.append(...options);
+      return [g];
     }),
     option(STRING_CHOICE, 'Connection string…'));
 

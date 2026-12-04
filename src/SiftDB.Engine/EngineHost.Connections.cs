@@ -97,7 +97,7 @@ public sealed partial class EngineHost
             }),
             connections = store.List().Select(c => new
             {
-                id = c.Id, name = c.Name, provider = c.Provider, fields = c.Fields, rememberPassword = c.RememberPassword,
+                id = c.Id, name = c.Name, group = c.Group, provider = c.Provider, fields = c.Fields, rememberPassword = c.RememberPassword,
                 readOnly = c.ReadOnly, autoTransaction = c.AutoTransaction, hasPassword = c.RememberPassword && store.HasPassword(c.Id),
                 // Its provider didn't load: the connection stays saved, untouched, and can't be opened or edited until it does (F18).
                 unavailable = _providers.ContainsKey(c.Provider) ? null : MissingProvider(c.Provider),
@@ -218,7 +218,8 @@ public sealed partial class EngineHost
             fields,
             c.TryGetProperty("rememberPassword", out var r) && r.ValueKind == JsonValueKind.True,
             c.TryGetProperty("readOnly", out var ro) && ro.ValueKind == JsonValueKind.True,
-            c.TryGetProperty("autoTransaction", out var at) && at.ValueKind == JsonValueKind.True);
+            c.TryGetProperty("autoTransaction", out var at) && at.ValueKind == JsonValueKind.True,
+            OptionalString(c, "group"));
     }
 
     private static string? OptionalString(JsonElement e, string name) =>

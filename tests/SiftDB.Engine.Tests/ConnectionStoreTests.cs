@@ -60,6 +60,17 @@ public sealed class ConnectionStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_group_is_optional_trimmed_and_survives_a_restart()
+    {
+        var store = NewStore();
+        var grouped = store.Save(Conn("dev") with { Group = "  Work " }, null);
+        var blank = store.Save(Conn("local") with { Group = "   " }, null);
+        Assert.Equal("Work", NewStore().Get(grouped.Id)!.Group);
+        Assert.Null(NewStore().Get(blank.Id)!.Group);
+        Assert.DoesNotContain("\"group\": null", File.ReadAllText(FilePath)); // no group: nothing written
+    }
+
+    [Fact]
     public void Names_are_unique_ignoring_case_but_renaming_itself_is_fine()
     {
         var store = NewStore();
