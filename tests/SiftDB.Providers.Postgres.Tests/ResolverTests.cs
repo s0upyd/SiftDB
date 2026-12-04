@@ -160,6 +160,28 @@ public class ResolverTests
         Assert.Equal("\"PersonId\"", issue.FixText);
     }
 
+    // A table name used as a qualifier needs the same quotes as the table: unquoted, Person.x means person.x.
+    [Theory]
+    [InlineData("select Person.FirstName from Person", "select \"Person\".\"FirstName\" from \"Person\"")]
+    [InlineData("select Person.FirstName from \"Person\"", "select \"Person\".\"FirstName\" from \"Person\"")]
+    [InlineData("select \"Person\".FirstName from Person", "select \"Person\".\"FirstName\" from \"Person\"")]
+    [InlineData("select Person.* from Person", "select \"Person\".* from \"Person\"")]
+    [InlineData("select * from Person where Person.PersonId = 1", "select * from \"Person\" where \"Person\".\"PersonId\" = 1")]
+    [InlineData("select Person.FirstName, Email.EmailAddress from Person join Email on Email.PersonId = Person.PersonId",
+        "select \"Person\".\"FirstName\", \"Email\".\"EmailAddress\" from \"Person\" join \"Email\" on \"Email\".\"PersonId\" = \"Person\".\"PersonId\"")]
+    [InlineData("select p.FirstName from Person p", "select p.\"FirstName\" from \"Person\" p")]        // an alias is not the table's name
+    [InlineData("select orders.total from orders", "select orders.total from orders")]               // already right
+    public void A_table_name_as_a_qualifier_gets_the_tables_quotes(string sql, string expected) =>
+        Assert.Equal(expected, Fixed(sql));
+
+    [Fact]
+    public void A_qualifier_differing_only_in_case_is_a_suggestion()
+    {
+        var issue = Assert.Single(Resolve("select person.\"FirstName\" from \"Person\"").Issues);
+        Assert.Equal(IssueCode.CaseMismatch, issue.Code);
+        Assert.Equal("\"Person\"", issue.FixText);
+    }
+
     [Fact]
     public void A_reserved_word_is_fine_after_a_dot_but_not_bare()
     {

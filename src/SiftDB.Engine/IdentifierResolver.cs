@@ -79,6 +79,22 @@ public static class IdentifierResolver
 
         var mixedScope = resolved.Count != scope.Entries.Count; // a derived table or CTE may own columns we cannot see
 
+        // How a qualifier must be written to name a table in scope: its alias as given, or else the table's real name
+        // (which is what its FROM entry is corrected to).
+        string Target(ScopeEntry e) => e.AliasId is { } a ? a.Meaning(policy) : e.Rel!.Name;
+        // The table a qualifier refers to, matched as names are (exactly, else by spelling, else ignoring case), so that
+        // Person.x finds "Person" just as Person in FROM does. Null for a derived table or CTE, or when two tables match.
+        ScopeEntry? OwnerOf(Ident qualifier)
+        {
+            var meaning = qualifier.Meaning(policy);
+            if (scope.Entries.FirstOrDefault(e => (e.AliasId ?? e.NameId).Meaning(policy) == meaning) is { Rel: null }) return null;
+            var matches = resolved.Select(e => (e, Level: Level(qualifier, Target(e), policy))).Where(m => m.Level != 0).ToList();
+            if (matches.Count == 0) return null;
+            var best = matches.Min(m => m.Level);
+            var top = matches.Where(m => m.Level == best).ToList();
+            return top.Count == 1 ? top[0].e : null;
+        }
+
         for (var i = 0; i < st.Count; i++)
         {
             var t = st[i];
@@ -95,7 +111,7 @@ public static class IdentifierResolver
             {
                 if (i < 2 || !ScopeAnalyzer.IsName(st[i - 2]) || (i >= 3 && IsPunct(st[i - 3], text, '.'))) continue;
                 var qualifier = Ident.From(st[i - 2], text);
-                var owner = resolved.FirstOrDefault(e => (e.AliasId ?? e.NameId).Meaning(policy) == qualifier.Meaning(policy));
+                var owner = OwnerOf(qualifier);
                 if (owner is null) continue;
                 var col = BestColumn(owner.Rel!, id, policy);
                 if (col is { } c)
@@ -106,8 +122,14 @@ public static class IdentifierResolver
                 else if (rules.Dialect.KnownColumnsOnly && CanReportUnknown(st, i, text, mixedScope, checkClause: false)) ReportUnknown(t, id, [owner], policy, issues);
                 continue;
             }
-            // The left side of "x." is a qualifier, not a column.
-            if (next is { } nd && IsPunct(nd, text, '.')) continue;
+            // The left side of "x." is a qualifier, not a column: it must name a table in scope the way that table needs
+            // (Person.x means person.x, so it gets the quotes "Person" does). Not in a 3-part name.
+            if (next is { } nd && IsPunct(nd, text, '.'))
+            {
+                var threePart = (prev is { } pq && IsPunct(pq, text, '.')) || (i + 3 < st.Count && IsPunct(st[i + 3], text, '.'));
+                if (!threePart && i + 2 < st.Count && OwnerOf(id) is { } table) Check(t, id, Target(table), policy, text, corrections, issues, afterDot: false);
+                continue;
+            }
 
             if (outputAliases.Contains(id.Meaning(policy))) continue;
 
